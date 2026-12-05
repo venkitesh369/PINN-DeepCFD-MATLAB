@@ -38,4 +38,6 @@ Adding the physics equations made the predictions much more physically accurate 
 - MATLAB R2023b or newer
 - Deep Learning Toolbox
 - Parallel Computing Toolbox *(optional — runs on CPU if no GPU is found)*
-
+## References
+- **DeepCFD Dataset & U-Net:** M. D. Ribeiro et al., *"DeepCFD: Efficient Steady-State Laminar Flow Approximation with Deep Convolutional Neural Networks,"* arXiv:2004.08826 (2020). [Zenodo Dataset](https://zenodo.org/records/3666056)
+- **Physics-Informed Neural Networks:** M. Raissi, P. Perdikaris, and G. E. Karniadakis, *"Physics-informed neural networks: A deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations,"* Journal of Computational Physics, 378, 686–707 (2019).
