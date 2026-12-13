@@ -28,36 +28,56 @@ else
 end
 N = size(X, 4);
 
-Mdata = load(dataModel);
-Mpinn = load(pinnModel);
-phys  = Mpinn.physCfg;
+Mdata  = load(dataModel);
+Mpinn  = load(pinnModel);
+phys   = Mpinn.physCfg;
 useGPU = canUseGPU();
+if useGPU
+    gInfo = gpuDevice;
+    hwStr = sprintf('%s (GPU)', gInfo.Name);
+else
+    hwStr = 'CPU';
+end
 
-fprintf('=== PI-DeepCFD Demo (%d Unseen Geometries | GPU=%d) ===\n', N, useGPU);
+fprintf('=== PI-DeepCFD Demo (%d Unseen Geometries | %s | MATLAB R%s) ===\n', ...
+    N, hwStr, version('-release'));
 
-%% 2. Run Inference & Compute Accuracy + Navier-Stokes Residuals
+%% 2. Compute OpenFOAM Ground-Truth Reference Residuals & Run Neural Inference
+fReg = round(X(:, :, 2, :));
+isF  = (fReg == 1);
+Mask = isF(2:end-1,2:end-1,:,:) & isF(1:end-2,2:end-1,:,:) & isF(3:end,2:end-1,:,:) & ...
+       isF(2:end-1,1:end-2,:,:) & isF(2:end-1,3:end,:,:);
+[refDivRMS, refMomRMS] = computePdeMetrics(Y, Mask, phys);
+
 [YpData, mData] = runInference(Mdata.netCPU, Mdata.normStats, X, Y, phys, useGPU);
 [YpPinn, mPinn] = runInference(Mpinn.netCPU, Mpinn.normStats, X, Y, phys, useGPU);
+avgMs = 0.5 * (mData.msPerCase + mPinn.msPerCase);
 
-fprintf('\n%-20s | %-14s | %-14s | %-14s\n', 'Metric (Sample Set)', 'Data-Only', 'PI-DeepCFD', 'Change');
-fprintf('%s\n', repmat('-', 1, 70));
-fprintf('%-20s | %.5f / %.4f | %.5f / %.4f | %+.4f R^2\n', 'Ux  (RMSE / R^2)', ...
-    mData.rmse(1), mData.r2(1), mPinn.rmse(1), mPinn.r2(1), mPinn.r2(1) - mData.r2(1));
-fprintf('%-20s | %.5f / %.4f | %.5f / %.4f | %+.4f R^2\n', 'Uy  (RMSE / R^2)', ...
-    mData.rmse(2), mData.r2(2), mPinn.rmse(2), mPinn.r2(2), mPinn.r2(2) - mData.r2(2));
-fprintf('%-20s | %.5f / %.4f | %.5f / %.4f | %+.4f R^2\n', 'P   (RMSE / R^2)', ...
-    mData.rmse(3), mData.r2(3), mPinn.rmse(3), mPinn.r2(3), mPinn.r2(3) - mData.r2(3));
-fprintf('%-20s | %.4e     | %.4e     | %.1f%% lower\n', 'Continuity RMS', ...
-    mData.divRMS, mPinn.divRMS, 100 * (1 - mPinn.divRMS / mData.divRMS));
-fprintf('%-20s | %.4e     | %.4e     | %.1f%% lower\n', 'Momentum RMS', ...
-    mData.momRMS, mPinn.momRMS, 100 * (1 - mPinn.momRMS / mData.momRMS));
-fprintf('%-20s | %6.2f ms/case | %6.2f ms/case |\n\n', 'Inference Speed', ...
+fprintf('\n%-20s | %-13s | %-14s | %-14s | %-14s\n', ...
+    'Metric (Sample Set)', 'OpenFOAM Ref.', 'Data-Only', 'PI-DeepCFD', 'PI vs. Data');
+fprintf('%s\n', repmat('-', 1, 86));
+fprintf('%-20s | %-13s | %.5f / %.4f | %.5f / %.4f | %+.4f R^2\n', 'Ux  (RMSE / R^2)', ...
+    'Ground Truth', mData.rmse(1), mData.r2(1), mPinn.rmse(1), mPinn.r2(1), mPinn.r2(1) - mData.r2(1));
+fprintf('%-20s | %-13s | %.5f / %.4f | %.5f / %.4f | %+.4f R^2\n', 'Uy  (RMSE / R^2)', ...
+    'Ground Truth', mData.rmse(2), mData.r2(2), mPinn.rmse(2), mPinn.r2(2), mPinn.r2(2) - mData.r2(2));
+fprintf('%-20s | %-13s | %.5f / %.4f | %.5f / %.4f | %+.4f R^2\n', 'P   (RMSE / R^2)', ...
+    'Ground Truth', mData.rmse(3), mData.r2(3), mPinn.rmse(3), mPinn.r2(3), mPinn.r2(3) - mData.r2(3));
+fprintf('%-20s | %.4e    | %.4e     | %.4e     | %.1f%% lower\n', 'Continuity RMS', ...
+    refDivRMS, mData.divRMS, mPinn.divRMS, 100 * (1 - mPinn.divRMS / mData.divRMS));
+fprintf('%-20s | %.4e    | %.4e     | %.4e     | %.1f%% lower\n', 'Momentum RMS', ...
+    refMomRMS, mData.momRMS, mPinn.momRMS, 100 * (1 - mPinn.momRMS / mData.momRMS));
+fprintf('%-20s | ~10-60 s (CPU)| %6.2f ms/case | %6.2f ms/case | Equivalent*\n', 'Solve / Inference', ...
     mData.msPerCase, mPinn.msPerCase);
+fprintf('%s\n', repmat('-', 1, 86));
+fprintf('*Hardware: %s (MATLAB R%s). Data-Only and PI-DeepCFD share an identical\n', hwStr, version('-release'));
+fprintf(' architecture and have equivalent inference cost (~%.2f ms/shape).\n', avgMs);
+fprintf('*OpenFOAM reference residuals are non-zero due to finite-difference grid\n');
+fprintf(' discretization error on the uniform 79x172 stencil.\n\n');
 
 %% 3. Figure 1: Ground Truth vs. PI-DeepCFD vs. Absolute Error (Geometry 1)
 k = 1;
-fReg  = round(X(:, :, 2, k));
-solid = (fReg == 0);
+fReg1 = round(X(:, :, 2, k));
+solid = (fReg1 == 0);
 names = {'U_x (m/s)', 'U_y (m/s)', 'Kinematic Pressure p'};
 
 fig1 = figure('Name', 'PI-DeepCFD Flow Field Comparison', 'Position', [60 60 1280 720], 'Color', 'w');
@@ -86,9 +106,9 @@ exportgraphics(fig1, fullfile(resDir, 'field_comparison.png'), 'Resolution', 200
 %% 4. Figure 2: Mass-Conservation Map (Data-Only vs. PI-DeepCFD)
 divData = abs(computeDivMap(YpData(:, :, :, k), phys));
 divPinn = abs(computeDivMap(YpPinn(:, :, :, k), phys));
-isF     = (fReg == 1);
-maskInt = isF(2:end-1,2:end-1) & isF(1:end-2,2:end-1) & isF(3:end,2:end-1) & ...
-          isF(2:end-1,1:end-2) & isF(2:end-1,3:end);
+isF1    = (fReg1 == 1);
+maskInt = isF1(2:end-1,2:end-1) & isF1(1:end-2,2:end-1) & isF1(3:end,2:end-1) & ...
+          isF1(2:end-1,1:end-2) & isF1(2:end-1,3:end);
 divData(~maskInt) = NaN;
 divPinn(~maskInt) = NaN;
 cMax = prctile(divData(maskInt), 98);
@@ -116,15 +136,21 @@ Xn   = (X - ns.xMean) ./ ns.xStd;
 Xpad = [Xn; Xn(end, :, :, :)];
 Xpad = [Xpad, repmat(Xpad(:, end, :, :), 1, 4, 1, 1)];
 if useGPU, Xpad = gpuArray(Xpad); end
+dlXpad = dlarray(Xpad, 'SSCB');
 
-% Warm-up pass for accurate timing
-predict(net, dlarray(Xpad(:, :, :, 1), 'SSCB'));
+% Warm-up passes for stable timing
+for w = 1:5
+    predict(net, dlXpad);
+end
 if useGPU, wait(gpuDevice); end
 
+nRuns = 20;
 t0 = tic;
-YpPad = predict(net, dlarray(Xpad, 'SSCB'));
+for r = 1:nRuns
+    YpPad = predict(net, dlXpad);
+end
 if useGPU, wait(gpuDevice); end
-elapsed = toc(t0);
+elapsed = toc(t0) / nRuns;
 
 Ypred = double(gather(extractdata(YpPad(1:79, 1:172, :, :)))) .* double(ns.yStd) + double(ns.yMean);
 nsM   = double(fReg ~= 0);

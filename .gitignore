@@ -1,0 +1,16 @@
+# Large generated / raw DeepCFD dataset files (rebuilt via src/prepareDeepCFD.m)
+deepcfd_clean.mat
+deepcfd_test_check.mat
+data/raw/
+*.pkl
+*.zip
+
+# Optional local retrained checkpoints in root (demo weights live in models/)
+/deepcfd_data_best.mat
+/deepcfd_pinn_best.mat
+
+# MATLAB autosave & temporary files
+*.asv
+*.m~
+.DS_Store
+Thumbs.db
